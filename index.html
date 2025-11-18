@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Bubble Middle Layer Tester</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 1rem;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.5rem;
+    }
+    .card {
+      background: #020617;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      border: 1px solid #1f2937;
+    }
+    label {
+      font-size: 0.85rem;
+      color: #9ca3af;
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 0.4rem 0.5rem;
+      border-radius: 0.5rem;
+      border: 1px solid #374151;
+      background: #020617;
+      color: #e5e7eb;
+      font-family: inherit;
+      margin-bottom: 0.5rem;
+      box-sizing: border-box;
+    }
+    textarea {
+      min-height: 80px;
+      resize: vertical;
+    }
+    button {
+      padding: 0.4rem 0.8rem;
+      border-radius: 0.5rem;
+      border: 1px solid #3b82f6;
+      background: #1d4ed8;
+      color: white;
+      font-size: 0.9rem;
+      cursor: pointer;
+      margin-right: 0.3rem;
+      margin-bottom: 0.3rem;
+    }
+    button.secondary {
+      border-color: #4b5563;
+      background: #111827;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .col {
+      flex: 1 1 260px;
+      min-width: 260px;
+    }
+    pre {
+      background: #020617;
+      border-radius: 0.75rem;
+      padding: 0.75rem;
+      font-size: 0.8rem;
+      overflow-x: auto;
+      border: 1px solid #1f2937;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .status-ok { color: #4ade80; }
+    .status-error { color: #f97373; }
+    .pill {
+      display: inline-block;
+      padding: 0.1rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      background: #111827;
+      border: 1px solid #374151;
+      margin-right: 0.25rem;
+    }
+    .small {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+  </style>
+</head>
+<body>
+  <h1>Bubble Middle Layer Tester</h1>
+
+  <div class="card">
+    <div class="row">
+      <div class="col">
+        <label for="baseUrl">Worker base URL</label>
+        <input id="baseUrl" placeholder="https://your-worker-name.your-account.workers.dev" />
+      </div>
+      <div class="col">
+        <label>&nbsp;</label>
+        <button id="saveBaseBtn" class="secondary">Save base URL</button>
+        <span class="small" id="baseStatus"></span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="col">
+        <label for="email">Email</label>
+        <input id="email" placeholder="user@example.com" />
+      </div>
+      <div class="col">
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="password" />
+      </div>
+    </div>
+    <div>
+      <button id="signupBtn">Sign Up</button>
+      <button id="loginBtn">Log In</button>
+      <button id="meBtn">/auth/me</button>
+      <button id="dataUserBtn">/data/user</button>
+      <button id="logoutBtn" class="secondary">Log Out</button>
+    </div>
+    <div class="small" style="margin-top: 0.5rem;">
+      All requests use <code>credentials: 'include'</code> so the HTTP-only <code>sid</code> cookie is sent automatically.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size: 1.1rem;">Custom Request</h2>
+    <div class="row">
+      <div class="col">
+        <label for="customMethod">Method</label>
+        <select id="customMethod">
+          <option>GET</option>
+          <option>POST</option>
+          <option>PUT</option>
+          <option>PATCH</option>
+          <option>DELETE</option>
+        </select>
+      </div>
+      <div class="col">
+        <label for="customPath">Path (relative to base URL)</label>
+        <input id="customPath" placeholder="/v1/data/user" />
+      </div>
+    </div>
+    <label for="customBody">JSON body (optional)</label>
+    <textarea id="customBody" placeholder='{"foo":"bar"}'></textarea>
+    <button id="sendCustomBtn">Send Custom Request</button>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size: 1.1rem;">Last Request & Response</h2>
+    <div class="small" id="lastMeta"></div>
+    <pre id="lastOutput">{}</pre>
+  </div>
+
+  <script>
+    // --- Simple "state" ---
+    const baseUrlInput = document.getElementById('baseUrl');
+    const baseStatus = document.getElementById('baseStatus');
+    const outputEl = document.getElementById('lastOutput');
+    const metaEl = document.getElementById('lastMeta');
+
+    function getBaseUrl() {
+      return baseUrlInput.value.trim().replace(/\/+$/, '');
+    }
+
+    function setBaseUrlStatus(text) {
+      baseStatus.textContent = text || '';
+    }
+
+    function logResult(meta, data) {
+      metaEl.innerHTML = meta;
+      outputEl.textContent = typeof data === 'string'
+        ? data
+        : JSON.stringify(data, null, 2);
+    }
+
+    function buttonBusy(btn, busy) {
+      if (!btn) return;
+      btn.disabled = busy;
+    }
+
+    async function callApi(path, { method = 'GET', body = undefined } = {}) {
+      const base = getBaseUrl();
+      if (!base) {
+        logResult('<span class="status-error">Missing base URL</span>', { error: 'Set Worker base URL first' });
+        throw new Error('Missing base URL');
+      }
+
+      const url = base + path;
+      const start = Date.now();
+
+      let response;
+      try {
+        response = await fetch(url, {
+          method,
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          body: body ? JSON.stringify(body) : undefined,
+          credentials: 'include', // <-- send cookies
+        });
+      } catch (err) {
+        logResult(
+          `<span class="pill status-error">NETWORK</span> ${method} ${path}`,
+          { networkError: err.message }
+        );
+        throw err;
+      }
+
+      const elapsed = Date.now() - start;
+      const text = await response.text();
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+
+      const statusClass = response.ok ? 'status-ok' : 'status-error';
+      const metaHtml = `
+        <span class="pill">${method}</span>
+        <span class="pill">${path}</span>
+        <span class="pill ${statusClass}">Status: ${response.status}</span>
+        <span class="pill">${elapsed} ms</span>
+      `;
+
+      logResult(metaHtml, {
+        ok: response.ok,
+        status: response.status,
+        url,
+        bodySent: body || null,
+        response: data,
+      });
+
+      if (!response.ok) {
+        const err = new Error('Request failed with status ' + response.status);
+        err.response = response;
+        err.data = data;
+        throw err;
+      }
+
+      return data;
+    }
+
+    // Load base URL from localStorage if present
+    (function initBaseUrl() {
+      const saved = localStorage.getItem('bubbleMiddleBaseUrl');
+      if (saved) {
+        baseUrlInput.value = saved;
+        setBaseUrlStatus('Loaded from local storage');
+      }
+    })();
+
+    document.getElementById('saveBaseBtn').addEventListener('click', () => {
+      const val = getBaseUrl();
+      if (!val) {
+        setBaseUrlStatus('Please enter a valid URL');
+        return;
+      }
+      localStorage.setItem('bubbleMiddleBaseUrl', val);
+      setBaseUrlStatus('Saved ✔');
+    });
+
+    // --- Button handlers ---
+
+    const signupBtn = document.getElementById('signupBtn');
+    const loginBtn = document.getElementById('loginBtn');
+    const meBtn = document.getElementById('meBtn');
+    const dataUserBtn = document.getElementById('dataUserBtn');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const sendCustomBtn = document.getElementById('sendCustomBtn');
+
+    function getCreds() {
+      return {
+        email: document.getElementById('email').value.trim(),
+        password: document.getElementById('password').value,
+      };
+    }
+
+    signupBtn.addEventListener('click', async () => {
+      const { email, password } = getCreds();
+      if (!email || !password) {
+        logResult('<span class="status-error">Missing email/password</span>', {
+          error: 'Provide email and password to sign up'
+        });
+        return;
+      }
+      buttonBusy(signupBtn, true);
+      try {
+        await callApi('/v1/auth/sign_up', {
+          method: 'POST',
+          body: { email, password }
+        });
+      } finally {
+        buttonBusy(signupBtn, false);
+      }
+    });
+
+    loginBtn.addEventListener('click', async () => {
+      const { email, password } = getCreds();
+      if (!email || !password) {
+        logResult('<span class="status-error">Missing email/password</span>', {
+          error: 'Provide email and password to log in'
+        });
+        return;
+      }
+      buttonBusy(loginBtn, true);
+      try {
+        await callApi('/v1/auth/log_in', {
+          method: 'POST',
+          body: { email, password }
+        });
+      } finally {
+        buttonBusy(loginBtn, false);
+      }
+    });
+
+    meBtn.addEventListener('click', async () => {
+      buttonBusy(meBtn, true);
+      try {
+        await callApi('/v1/auth/me');
+      } finally {
+        buttonBusy(meBtn, false);
+      }
+    });
+
+    dataUserBtn.addEventListener('click', async () => {
+      buttonBusy(dataUserBtn, true);
+      try {
+        await callApi('/v1/data/user');
+      } finally {
+        buttonBusy(dataUserBtn, false);
+      }
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      buttonBusy(logoutBtn, true);
+      try {
+        await callApi('/v1/auth/log_out', { method: 'POST' });
+      } finally {
+        buttonBusy(logoutBtn, false);
+      }
+    });
+
+    sendCustomBtn.addEventListener('click', async () => {
+      const method = document.getElementById('customMethod').value;
+      const path = document.getElementById('customPath').value.trim();
+      const bodyText = document.getElementById('customBody').value.trim();
+
+      if (!path.startsWith('/')) {
+        logResult('<span class="status-error">Invalid path</span>', {
+          error: 'Path should start with "/"'
+        });
+        return;
+      }
+
+      let body = undefined;
+      if (bodyText) {
+        try {
+          body = JSON.parse(bodyText);
+        } catch (e) {
+          logResult('<span class="status-error">Invalid JSON body</span>', {
+            error: 'Body is not valid JSON',
+            details: e.message
+          });
+          return;
+        }
+      }
+
+      buttonBusy(sendCustomBtn, true);
+      try {
+        await callApi(path, { method, body });
+      } finally {
+        buttonBusy(sendCustomBtn, false);
+      }
+    });
+  </script>
+</body>
+</html>
